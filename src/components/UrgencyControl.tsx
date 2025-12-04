@@ -1,11 +1,11 @@
-//UrgencyControl.tsx
+// src/components/UrgencyControl.tsx
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "./ui/card";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
 import { UrgencyMeter } from "./UrgencyMeter";
-import { AlertCircle, Power, PowerOff } from "lucide-react";
+import { AlertCircle, Power, PowerOff, Send } from "lucide-react";
 import { Badge } from "./ui/badge";
 import {
   Select,
@@ -24,6 +24,8 @@ export function UrgencyControl({ onUrgencyChange }: UrgencyControlProps) {
   const [isEnabled, setIsEnabled] = useState(false);
   const [message, setMessage] = useState("Blood urgently needed");
   const [bloodType, setBloodType] = useState<string>("O+");
+  const [isSending, setIsSending] = useState(false);
+  const [lastAlert, setLastAlert] = useState<{ donorsNotified: number; message: string } | null>(null);
 
   const handleToggle = () => {
     const newState = !isEnabled;
@@ -33,16 +35,75 @@ export function UrgencyControl({ onUrgencyChange }: UrgencyControlProps) {
 
   const handleLevelChange = (level: 1 | 2 | 3 | 4 | 5) => {
     setUrgencyLevel(level);
-    if (isEnabled) {
-      onUrgencyChange?.(level, isEnabled, message, bloodType);
+    // Always notify parent when level changes
+    onUrgencyChange?.(level, isEnabled, message, bloodType);
+  };
+
+  const handleSendAlert = async () => {
+  if (!bloodType) {
+    alert("Please select a blood type");
+    return;
+  }
+
+  try {
+    setIsSending(true);
+    const token = localStorage.getItem('token');
+    
+    const response = await fetch('http://localhost:3001/api/hospitals/urgency-request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        bloodType,
+        urgencyLevel: urgencyLevel,
+        message: message || getDefaultMessage(urgencyLevel, bloodType),
+        radiusMiles: 5,
+        isActive: true,
+        sendNotifications: true // Flag to send email/SMS
+      })
+    });
+
+    if (response.ok) {
+      const result = await response.json();
+      setLastAlert({
+        donorsNotified: result.donorsNotified,
+        message: result.message
+      });
+      
+      setIsEnabled(true);
+      onUrgencyChange?.(urgencyLevel, true, message, bloodType);
+      
+      alert(`✅ Alert sent! ${result.donorsNotified} donors notified within 5 miles.`);
+    } else {
+      const error = await response.json();
+      alert(`❌ Error: ${error.error}`);
     }
+  } catch (error) {
+    console.error('Error creating urgency request:', error);
+    alert('❌ Failed to send alert');
+  } finally {
+    setIsSending(false);
+  }
+};
+
+  const getDefaultMessage = (level: number, bloodType: string) => {
+    const levelLabels = {
+      1: "Low",
+      2: "Moderate", 
+      3: "Medium",
+      4: "High",
+      5: "Critical"
+    };
+    return `${levelLabels[level]} urgency: ${bloodType} blood needed. Please donate if you are eligible.`;
   };
 
   const handleBloodTypeChange = (type: string) => {
+    console.log('🩸 Blood type changed to:', type);
     setBloodType(type);
-    if (isEnabled) {
-      onUrgencyChange?.(urgencyLevel, isEnabled, message, type);
-    }
+    // FIXED: Always notify parent when blood type changes, regardless of isEnabled
+    onUrgencyChange?.(urgencyLevel, isEnabled, message, type);
   };
 
   const urgencyLabels = {
@@ -62,7 +123,7 @@ export function UrgencyControl({ onUrgencyChange }: UrgencyControlProps) {
               <AlertCircle className="w-5 h-5 text-[#D72638]" />
               Urgency Alert System
             </CardTitle>
-            <CardDescription>Broadcast urgent blood requests to donors</CardDescription>
+            <CardDescription>Send urgent blood requests to nearby donors (5-mile radius)</CardDescription>
           </div>
           <Badge 
             variant={isEnabled ? "default" : "outline"}
@@ -73,9 +134,19 @@ export function UrgencyControl({ onUrgencyChange }: UrgencyControlProps) {
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
+        {lastAlert && (
+          <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
+            <div className="flex items-center gap-2 text-green-800">
+              <Send className="w-4 h-4" />
+              <span className="text-sm font-medium">Last Alert Sent</span>
+            </div>
+            <p className="text-sm text-green-700 mt-1">{lastAlert.message}</p>
+          </div>
+        )}
+
         {/* Blood Type Selector */}
         <div className="space-y-2">
-          <Label htmlFor="blood-type">Blood Type Needed</Label>
+          <Label htmlFor="blood-type">Blood Type Needed <span className="text-[#D72638]">*</span></Label>
           <Select value={bloodType} onValueChange={handleBloodTypeChange}>
             <SelectTrigger id="blood-type">
               <SelectValue />
@@ -134,13 +205,32 @@ export function UrgencyControl({ onUrgencyChange }: UrgencyControlProps) {
           />
         </div>
 
+        {/* Send Alert Button */}
+        <Button
+          onClick={handleSendAlert}
+          disabled={!bloodType || isSending}
+          className="w-full bg-[#D72638] hover:bg-[#A61B2B] text-white"
+        >
+          {isSending ? (
+            <>
+              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+              Sending Alert...
+            </>
+          ) : (
+            <>
+              <Send className="w-4 h-4 mr-2" />
+              Send Alert to Nearby Donors (5 miles)
+            </>
+          )}
+        </Button>
+
         {/* Enable/Disable Toggle */}
         <Button
           onClick={handleToggle}
           className={`w-full ${
             isEnabled
               ? "bg-gray-500 hover:bg-gray-600"
-              : "bg-[#D72638] hover:bg-[#A61B2B]"
+              : "bg-gray-400 hover:bg-gray-500"
           } text-white`}
         >
           {isEnabled ? (
@@ -151,7 +241,7 @@ export function UrgencyControl({ onUrgencyChange }: UrgencyControlProps) {
           ) : (
             <>
               <Power className="w-4 h-4 mr-2" />
-              Enable Alert
+              Enable Alert (No Broadcast)
             </>
           )}
         </Button>
@@ -159,10 +249,21 @@ export function UrgencyControl({ onUrgencyChange }: UrgencyControlProps) {
         {isEnabled && (
           <div className="p-4 bg-[#D72638] bg-opacity-10 border border-[#D72638] rounded-lg">
             <p className="text-sm text-[#D72638]">
-              Alert is now broadcasting to eligible donors in your area
+              Alert is active and will broadcast to eligible donors within 5 miles when sent
             </p>
           </div>
         )}
+
+        {/* Information */}
+        <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <div className="text-sm text-blue-800">
+            <p className="font-medium">📡 Alert Radius: 5 miles</p>
+            <p className="mt-1 text-xs">
+              This alert will be sent to all eligible {bloodType || "selected blood type"} donors 
+              within 5 miles of your hospital. They will see your request in their donor dashboard.
+            </p>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );

@@ -1,3 +1,4 @@
+// src/components/UrgencyMeter.tsx
 interface UrgencyMeterProps {
   level: 1 | 2 | 3 | 4 | 5;
   size?: "sm" | "md" | "lg";
